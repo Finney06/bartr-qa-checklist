@@ -212,6 +212,7 @@ Screenshot:   attached</pre>
 const SITE = "https://tradebybartrdev.netlify.app";
 const LIVE_VIEW_URL = "https://finney06.github.io/bartr-qa-checklist/";
 const GIST_API_URL = "https://api.github.com/gists/ac6fca9addfe97e59c71f8a2d92a2547";
+const GIST_RAW_URL = "https://gist.githubusercontent.com/Finney06/ac6fca9addfe97e59c71f8a2d92a2547/raw/state.json";
 const LOCAL_SYNC_API = "http://127.0.0.1:3456";
 const params = new URLSearchParams(location.search);
 const IS_EDITOR = !params.has("view") && (
@@ -364,8 +365,12 @@ async function checkServerPushStatus() {
   }
 }
 
+let lastEditorUpdatedAt = null;
+let editorPushInFlight = false;
+
 async function pushToLocalHelper() {
   if (!IS_EDITOR) return;
+  editorPushInFlight = true;
   setSyncStatus("syncing", "Syncing to live link…");
   try {
     const r = await fetch(LOCAL_SYNC_API + "/api/state", {
@@ -374,9 +379,13 @@ async function pushToLocalHelper() {
       body: JSON.stringify({ items: state }),
     });
     if (!r.ok) throw new Error("bad status");
+    const res = await r.json();
+    if (res && res.updatedAt) lastEditorUpdatedAt = res.updatedAt;
     statusPollTimer = setTimeout(checkServerPushStatus, 800);
   } catch {
     setSyncStatus("offline", "Local only — run start-qa-editor.bat");
+  } finally {
+    editorPushInFlight = false;
   }
 }
 
@@ -547,34 +556,79 @@ document.getElementById("confirmYes").addEventListener("click", () => {
   render(); toast("Cleared");
 });
 
+function hasRealValue(v) {
+  return v && ((v.s && v.s !== "untested") || (v.n && v.n.trim() !== ""));
+}
+
 async function initEditorSync() {
   try {
     const r = await fetch(LOCAL_SYNC_API + "/api/state", { cache: "no-store" });
     if (!r.ok) throw new Error("offline");
     const data = await r.json();
     const remoteItems = (data && typeof data.items === "object" && data.items) || {};
-    const remoteKeys = Object.keys(remoteItems).length;
-    const localKeys = Object.keys(state).length;
-    if (remoteKeys > 0) {
-      state = remoteItems;
+    lastEditorUpdatedAt = data.updatedAt || null;
+
+    let merged = { ...remoteItems };
+    let addedFromLocal = false;
+    for (const [k, v] of Object.entries(state)) {
+      if (hasRealValue(v) && !hasRealValue(remoteItems[k])) {
+        merged[k] = v;
+        addedFromLocal = true;
+      }
+    }
+
+    state = merged;
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {}
+    render();
+
+    if (addedFromLocal) {
+      await pushToLocalHelper();
+    } else {
+      const t = fmtTime(data.updatedAt);
+      setSyncStatus("live", t ? `Live synced · ${t}` : "Live sync ready");
+    }
+  } catch {
+    if (Object.keys(state).length === 0) {
+      document.body.classList.add("readonly");
+      pollLiveViewer();
+      return;
+    }
+    setSyncStatus("offline", "Local only — run start-qa-editor.bat");
+  }
+}
+
+async function pollEditorTabs() {
+  if (!IS_EDITOR || editorPushInFlight || document.hidden) return;
+  try {
+    const r = await fetch(LOCAL_SYNC_API + "/api/state", { cache: "no-store" });
+    if (!r.ok) return;
+    const data = await r.json();
+    if (data.updatedAt && data.updatedAt !== lastEditorUpdatedAt) {
+      lastEditorUpdatedAt = data.updatedAt;
+      state = (data && typeof data.items === "object" && data.items) || {};
       try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {}
       render();
       const t = fmtTime(data.updatedAt);
       setSyncStatus("live", t ? `Live synced · ${t}` : "Live sync ready");
-    } else if (localKeys > 0) {
-      await pushToLocalHelper();
-    } else {
-      setSyncStatus("live", "Live sync ready");
     }
-  } catch {
-    setSyncStatus("offline", "Local only — run start-qa-editor.bat");
-  }
+  } catch {}
 }
 
 let lastETag = "";
 let viewerUpdatedAt = null;
 let viewerIntervalMs = 5000;
 let viewerTimer = null;
+
+async function fetchRawFallback() {
+  const r = await fetch(GIST_RAW_URL + "?t=" + Date.now(), { cache: "no-store" });
+  if (!r.ok) throw new Error("raw failed");
+  const parsed = await r.json();
+  state = (parsed && typeof parsed.items === "object" && parsed.items) || {};
+  viewerUpdatedAt = parsed.updatedAt || null;
+  render();
+  const t = fmtTime(viewerUpdatedAt);
+  setSyncStatus("live", t ? `Live · updated ${t}` : "Live · connected");
+}
 
 async function pollLiveViewer() {
   clearTimeout(viewerTimer);
@@ -602,10 +656,15 @@ async function pollLiveViewer() {
         const t = fmtTime(viewerUpdatedAt);
         setSyncStatus("live", t ? `Live · updated ${t}` : "Live · connected");
       } else {
-        setSyncStatus("offline", "Reconnecting…");
+        viewerIntervalMs = 15000;
+        await fetchRawFallback();
       }
     } catch {
-      setSyncStatus("offline", "Reconnecting…");
+      try {
+        await fetchRawFallback();
+      } catch {
+        setSyncStatus("offline", "Reconnecting…");
+      }
     }
   }
   viewerTimer = setTimeout(pollLiveViewer, viewerIntervalMs);
@@ -614,6 +673,8 @@ async function pollLiveViewer() {
 render();
 if (IS_EDITOR) {
   initEditorSync();
+  setInterval(pollEditorTabs, 3000);
+  window.addEventListener("focus", pollEditorTabs);
 } else {
   pollLiveViewer();
   document.addEventListener("visibilitychange", () => { if (!document.hidden) pollLiveViewer(); });
