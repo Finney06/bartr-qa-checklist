@@ -1,0 +1,623 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bartr Dev Test Run</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column; sticky run bar (progress + filters) over grouped test rows with a three-way verdict control. */
+:root {
+  --bg: #f5f7fa;
+  --surface: #ffffff;
+  --fg: #0f1c2b;
+  --muted: #5b6b7d;
+  --line: #dde3ea;
+  --navy: #0c2a49;
+  --accent: #1f5fa3;
+  --accent-soft: #e5eef8;
+  --pass: #1d7a4a;
+  --pass-soft: #e3f3ea;
+  --fail: #b42a2a;
+  --fail-soft: #fbe7e7;
+  --block: #9a6200;
+  --block-soft: #fbf0d9;
+  --untested: #c9d2dc;
+  --font-body: "Geist", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0b1622; --surface: #111f2e; --fg: #e4ebf2; --muted: #93a3b5; --line: #22344a;
+    --navy: #cfe0f3; --accent: #7fb2ea; --accent-soft: #16304c;
+    --pass: #5cc98d; --pass-soft: #12321f; --fail: #f08080; --fail-soft: #3a1717;
+    --block: #e6b450; --block-soft: #3a2c0c; --untested: #34485f;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0b1622; --surface: #111f2e; --fg: #e4ebf2; --muted: #93a3b5; --line: #22344a;
+  --navy: #cfe0f3; --accent: #7fb2ea; --accent-soft: #16304c;
+  --pass: #5cc98d; --pass-soft: #12321f; --fail: #f08080; --fail-soft: #3a1717;
+  --block: #e6b450; --block-soft: #3a2c0c; --untested: #34485f;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.wrap { max-width: 860px; margin: 0 auto; padding-block: 28px 64px; }
+a { color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+header.intro { display: grid; gap: 10px; padding-bottom: 18px; }
+.eyebrow { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+h1 { margin: 0; font-size: clamp(26px, 5vw, 34px); line-height: 1.15; color: var(--navy); font-weight: 700; text-wrap: balance; letter-spacing: -0.01em; }
+.intro p { margin: 0; color: var(--muted); max-width: 64ch; }
+.env { display: flex; flex-wrap: wrap; gap: 8px 18px; font-family: var(--font-mono); font-size: 13px; }
+.env span { color: var(--muted); }
+
+.runbar {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg);
+  padding-block: 12px; border-bottom: 1px solid var(--line); display: grid; gap: 10px;
+}
+.meter { display: flex; height: 10px; border-radius: 99px; overflow: hidden; background: var(--untested); }
+.meter i { display: block; height: 100%; transition: width .25s; }
+.meter .p { background: var(--pass); } .meter .f { background: var(--fail); } .meter .b { background: var(--block); }
+.runrow { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+.counts { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--muted); }
+.counts b { color: var(--fg); font-weight: 600; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
+.actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip, .btn {
+  font: inherit; font-size: 13px; border: 1px solid var(--line); background: var(--surface); color: var(--fg);
+  padding: 5px 11px; border-radius: 99px; cursor: pointer;
+}
+.chip[aria-pressed="true"] { background: var(--navy); color: var(--bg); border-color: var(--navy); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 600; }
+.btn:hover, .chip:hover { border-color: var(--accent); }
+.confirm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; padding: 8px 12px; background: var(--fail-soft); border-radius: 8px; }
+.toast { font-size: 13px; color: var(--pass); }
+.syncpill { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.syncpill .sdot { width: 8px; height: 8px; border-radius: 50%; background: var(--untested); flex-shrink: 0; }
+.syncpill[data-sync="live"] .sdot { background: var(--pass); }
+.syncpill[data-sync="syncing"] .sdot { background: var(--block); }
+.syncpill[data-sync="offline"] .sdot { background: var(--fail); }
+body.readonly .verdict button { pointer-events: none; cursor: default; opacity: .55; }
+body.readonly .verdict button[aria-pressed="true"] { opacity: 1; }
+body.readonly .verdict .notebtn, body.readonly #reset, body.readonly #shareLink { display: none; }
+body.readonly textarea { cursor: default; }
+
+.found { margin-top: 22px; padding: 14px 16px; border: 1px solid var(--line); background: var(--surface); border-radius: 10px; display: grid; gap: 6px; }
+.found h2 { margin: 0; font-size: 14px; }
+.found ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 14px; }
+.found code { font-family: var(--font-mono); font-size: 12.5px; color: var(--fg); }
+
+section.group { margin-top: 30px; }
+.ghead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-bottom: 8px; border-bottom: 2px solid var(--navy); }
+.ghead h2 { margin: 0; font-size: 17px; color: var(--navy); text-wrap: balance; }
+.ghead .gcount { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gnote { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+ol.items { list-style: none; margin: 0; padding: 0; }
+li.item { border-bottom: 1px solid var(--line); padding: 10px 0 10px 12px; display: grid; gap: 8px; border-left: 3px solid transparent; }
+li.item[data-s="pass"] { border-left-color: var(--pass); }
+li.item[data-s="fail"] { border-left-color: var(--fail); background: var(--fail-soft); }
+li.item[data-s="blocked"] { border-left-color: var(--block); background: var(--block-soft); }
+.row { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+.text { flex: 1 1 300px; min-width: 0; }
+.text .t { font-weight: 500; }
+.text .how { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
+.route { font-family: var(--font-mono); font-size: 12px; text-decoration: none; background: var(--accent-soft); padding: 1px 7px; border-radius: 5px; margin-left: 6px; white-space: nowrap; }
+.route:hover { text-decoration: underline; }
+.verdict { display: flex; gap: 4px; flex-shrink: 0; align-items: center; }
+.verdict button {
+  font: inherit; font-size: 12.5px; font-weight: 500; padding: 4px 10px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--surface); color: var(--muted);
+}
+.verdict button[data-v="pass"][aria-pressed="true"] { background: var(--pass); border-color: var(--pass); color: var(--surface); }
+.verdict button[data-v="fail"][aria-pressed="true"] { background: var(--fail); border-color: var(--fail); color: var(--surface); }
+.verdict button[data-v="blocked"][aria-pressed="true"] { background: var(--block); border-color: var(--block); color: var(--surface); }
+.verdict .notebtn { border-style: dashed; }
+textarea {
+  width: 100%; font: inherit; font-size: 13.5px; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--fg); resize: vertical; min-height: 58px;
+}
+.empty { padding: 28px 0; color: var(--muted); text-align: center; }
+
+.template { margin-top: 36px; display: grid; gap: 8px; }
+.template h2 { margin: 0; font-size: 17px; color: var(--navy); }
+.template p { margin: 0; color: var(--muted); font-size: 14px; }
+pre { margin: 0; font-family: var(--font-mono); font-size: 13px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; overflow-x: auto; white-space: pre; }
+footer { margin-top: 30px; font-size: 13px; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .meter i { transition: none; } }
+@media (max-width: 520px) { .verdict { width: 100%; } .verdict button { flex: 1; } }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header class="intro">
+    <div class="eyebrow" id="eyebrow">Manual QA · dev environment</div>
+    <h1>Bartr Dev Test Run</h1>
+    <p id="introText">Work top to bottom. Mark each check Pass, Fail or Blocked. For anything that fails, add a note: what you did, what you expected, and what happened. When you're done, use Copy report to paste the results into a message or ticket.</p>
+    <div class="env">
+      <div><span>site</span> <a href="https://tradebybartrdev.netlify.app/" target="_blank" rel="noopener">tradebybartrdev.netlify.app</a></div>
+      <div><span>api</span> api-dev.tradebybartr.com</div>
+    </div>
+  </header>
+
+  <div class="runbar">
+    <div class="meter" aria-hidden="true"><i class="p"></i><i class="f"></i><i class="b"></i></div>
+    <div class="runrow">
+      <div class="counts" id="counts"></div>
+      <div class="actions">
+        <button class="btn" id="shareLink" type="button">Copy WhatsApp link</button>
+        <button class="btn primary" id="copy">Copy report</button>
+        <button class="btn" id="reset">Reset</button>
+      </div>
+    </div>
+    <div class="runrow">
+      <div class="actions" role="group" aria-label="Show">
+        <button class="chip" data-f="all" aria-pressed="true">All</button>
+        <button class="chip" data-f="untested" aria-pressed="false">Not tested</button>
+        <button class="chip" data-f="fail" aria-pressed="false">Failed</button>
+        <button class="chip" data-f="blocked" aria-pressed="false">Blocked</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+        <span class="toast" id="toast" aria-live="polite"></span>
+        <span class="syncpill" id="syncPill" data-sync="syncing"><i class="sdot"></i><span id="syncText">Connecting…</span></span>
+      </div>
+    </div>
+    <div class="confirm" id="confirm" hidden>
+      Clear every verdict and note on this page?
+      <button class="btn" id="confirmYes">Clear all</button>
+      <button class="btn" id="confirmNo">Keep</button>
+    </div>
+  </div>
+
+  <div class="found">
+    <h2>Already found before testing</h2>
+    <ul>
+      <li><code>/manifest.webmanifest</code> is served as <code>application/octet-stream</code> instead of <code>application/manifest+json</code>. Browsers may not offer "Install app". The fix is a header rule in netlify.toml.</li>
+    </ul>
+  </div>
+
+  <div id="groups"></div>
+  <div class="empty" id="empty" hidden>Nothing matches this filter.</div>
+
+  <div class="template">
+    <h2>Bug report template</h2>
+    <p>Copy this for each failure you file. Attach a screenshot with the browser console (F12) open.</p>
+    <pre id="tpl">Title:        [Area] short description
+URL:          https://tradebybartrdev.netlify.app/...
+Account:      test account A / B (email)
+Device:       e.g. Chrome 131 on Windows, or iPhone Safari
+Steps:        1. ...  2. ...  3. ...
+Expected:     ...
+Actual:       ...
+Console:      any red errors
+Screenshot:   attached</pre>
+    <div class="actions"><button class="btn" id="copyTpl">Copy template</button></div>
+  </div>
+
+  <footer id="footerText">Your verdicts and notes sync live to the shared viewer link when the local sync helper is running.</footer>
+</div>
+
+<script>
+const SITE = "https://tradebybartrdev.netlify.app";
+const LIVE_VIEW_URL = "https://finney06.github.io/bartr-qa-checklist/";
+const GIST_API_URL = "https://api.github.com/gists/ac6fca9addfe97e59c71f8a2d92a2547";
+const LOCAL_SYNC_API = "http://127.0.0.1:3456";
+const params = new URLSearchParams(location.search);
+const IS_EDITOR = !params.has("view") && (
+  location.protocol === "file:" ||
+  location.hostname === "localhost" ||
+  location.hostname === "127.0.0.1"
+);
+const GROUPS = [
+  { id: "setup", title: "Before you start", note: "Many checks need two accounts talking to each other. Use a normal window for A and an incognito window (or second browser) for B.", items: [
+    ["Create test account A with an email inbox you can open"],
+    ["Create test account B with a second email"],
+    ["Open account B in an incognito window or a different browser"],
+    ["Keep the browser console open (F12) and watch for red errors"],
+    ["Confirm Paystack runs in test mode before paying", "The checkout should show a Test badge. Use Paystack test cards only, never a real card."],
+  ]},
+  { id: "auth", title: "Sign up and log in", items: [
+    ["Sign up with email and password", "You should land on the 'check your email' screen.", "/signup"],
+    ["Verification email arrives and its link verifies the account", "Check spam too. Note how long it took.", "/verify-email"],
+    ["Log in with the new account", null, "/login"],
+    ["Wrong password shows a clear error message", null, "/login"],
+    ["Forgot password email arrives and the reset link sets a new password", null, "/forgot-password"],
+    ["Sign in with Google"],
+    ["Sign in with Apple"],
+    ["Sign up with a valid agent referral code", "Ask an agent or admin for a real code."],
+    ["Sign up with an invalid referral code shows 'Invalid referral code'"],
+    ["Sign up with the referral field blank, or only spaces, succeeds", "This failed earlier. Retest the fix on the live site."],
+    ["Log out, then press Back: private pages should not show"],
+  ]},
+  { id: "profile", title: "Profile and verification", items: [
+    ["First login leads to profile setup, and you can finish it", null, "/profile-setup"],
+    ["Upload and crop a profile photo"],
+    ["Edit profile details, including the country / state / city picker", null, "/profile"],
+    ["Go through ID verification", null, "/id-verification"],
+    ["An unverified user sees the verify banner and the right limits"],
+    ["Change email address: the confirmation link works", null, "/settings"],
+    ["Public seller profile shows listings, portfolio and reviews", "Open account A's profile from account B."],
+  ]},
+  { id: "trades", title: "Listings and trades", items: [
+    ["Create a trade listing with several photos", null, "/create-trade"],
+    ["Submitting with required fields empty shows field errors"],
+    ["New listing appears on Home and For You", null, "/home"],
+    ["Edit the listing: changes stay after refresh"],
+    ["Delete a listing: it disappears everywhere"],
+    ["Search and filters return the right listings"],
+    ["Grid / list view toggle works and both icons are visible"],
+    ["Favorite a listing and find it in Favorites", null, "/favorites"],
+    ["Account B proposes a trade on account A's listing"],
+    ["Account A accepts and a trade session opens", null, "/trade-sessions"],
+    ["Complete the trade session: both sides see it as completed"],
+    ["Leave a review after the trade; it shows on the profile"],
+    ["Decline or cancel a trade: both sides see the right status"],
+    ["Quick trades page loads and works", null, "/quick-trades"],
+  ]},
+  { id: "chat", title: "Messaging", note: "Chat has broken before on mobile. Test it on a real phone if you can.", items: [
+    ["Account B messages account A from a listing"],
+    ["The message arrives live, without refreshing", null, "/messages"],
+    ["Send an emoji and an image"],
+    ["Unread count and notification appear for the receiver"],
+    ["On a phone, the keyboard doesn't cover the message box"],
+    ["Messages are still there after a refresh"],
+  ]},
+  { id: "pay", title: "Credits and payments", items: [
+    ["Credits page shows balance and packages", null, "/credits"],
+    ["Buy credits with a Paystack test card"],
+    ["After paying, the callback page shows success and the balance goes up"],
+    ["Close the Paystack window mid-payment: no credits added, clear message"],
+    ["A declined test card shows a failure message"],
+    ["Promote a listing using credits", null, "/promotions"],
+  ]},
+  { id: "auctions", title: "Auctions", items: [
+    ["Create an auction", null, "/auctions/create"],
+    ["Account B places a bid and account A sees it", null, "/auctions"],
+    ["A bid lower than the current one is rejected"],
+    ["My auctions and My bids pages list the right items", null, "/auctions/my-bids"],
+    ["When an auction ends, the winner is shown and notified"],
+  ]},
+  { id: "social", title: "Swap chains, communities and events", items: [
+    ["Swap chains list and detail pages load", null, "/swap-chains"],
+    ["Create a community and join it from account B", null, "/communities"],
+    ["Community settings work for the owner"],
+    ["Events page loads", null, "/events"],
+    ["Leaderboards page loads", null, "/leaderboards"],
+    ["Following feed shows people you follow", null, "/following"],
+  ]},
+  { id: "agent", title: "Agents", items: [
+    ["Agent info page explains the program", null, "/agent/info"],
+    ["Apply to be an agent and see the submitted screen", null, "/agent/apply"],
+    ["Agent dashboard shows the referral code and referred users", "Needs an approved agent account.", "/agent/dashboard"],
+  ]},
+  { id: "settings", title: "Notifications and settings", items: [
+    ["Notifications list loads; marking as read works", null, "/notifications"],
+    ["Change password in settings, then log in with the new one", null, "/settings"],
+    ["Theme switch: light, dark and system all work"],
+    ["Notification preferences save after refresh"],
+  ]},
+  { id: "general", title: "Everywhere", items: [
+    ["Main pages work at phone width", "Chrome DevTools device toolbar, iPhone size, or a real phone."],
+    ["Dark mode: all text is readable"],
+    ["Slow network (DevTools > Network > Slow 3G): loading states show, no blank screens"],
+    ["Refresh on a listing page keeps you on that listing"],
+    ["A made-up URL shows a not-found page", null, "/this-page-does-not-exist"],
+    ["Blog posts render formatting, with no raw ** or ## showing"],
+    ["FAQ, Terms and Privacy pages load", null, "/faq"],
+    ["No red errors in the console on the pages you visited"],
+  ]},
+];
+
+const KEY = "bartr-dev-test-run-v1";
+let state = {};
+if (IS_EDITOR) {
+  try { state = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch (e) { state = {}; }
+} else {
+  document.body.classList.add("readonly");
+  document.getElementById("eyebrow").textContent = "Manual QA · live read-only feed";
+  document.getElementById("introText").textContent = "Live view of the Bartr dev test run. Verdicts and notes update automatically every few seconds as checks are completed.";
+  document.getElementById("footerText").textContent = "Read-only live view. This page refreshes verdicts and notes automatically.";
+}
+let filter = "all";
+
+const syncPill = document.getElementById("syncPill");
+const syncText = document.getElementById("syncText");
+function setSyncStatus(mode, text) {
+  syncPill.dataset.sync = mode;
+  syncText.textContent = text;
+}
+function fmtTime(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return isNaN(d) ? "" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+let statusPollTimer = null;
+async function checkServerPushStatus() {
+  clearTimeout(statusPollTimer);
+  try {
+    const r = await fetch(LOCAL_SYNC_API + "/api/status", { cache: "no-store" });
+    if (!r.ok) return;
+    const s = await r.json();
+    if (s.status === "syncing") {
+      setSyncStatus("syncing", "Syncing to live link…");
+      statusPollTimer = setTimeout(checkServerPushStatus, 700);
+    } else if (s.status === "live") {
+      const t = fmtTime(s.updatedAt);
+      setSyncStatus("live", t ? `Live synced · ${t}` : "Live sync ready");
+    } else {
+      setSyncStatus("offline", "Cloud sync error — check gh login");
+    }
+  } catch {
+    setSyncStatus("offline", "Local only — run start-qa-editor.bat");
+  }
+}
+
+async function pushToLocalHelper() {
+  if (!IS_EDITOR) return;
+  setSyncStatus("syncing", "Syncing to live link…");
+  try {
+    const r = await fetch(LOCAL_SYNC_API + "/api/state", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items: state }),
+    });
+    if (!r.ok) throw new Error("bad status");
+    statusPollTimer = setTimeout(checkServerPushStatus, 800);
+  } catch {
+    setSyncStatus("offline", "Local only — run start-qa-editor.bat");
+  }
+}
+
+const save = () => {
+  if (!IS_EDITOR) return;
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+  pushToLocalHelper();
+};
+
+const all = [];
+GROUPS.forEach(g => g.items.forEach((it, i) => all.push({ id: g.id + "-" + i, g, text: it[0], how: it[1], route: it[2] })));
+const get = id => state[id] || { s: "untested", n: "" };
+
+const groupsEl = document.getElementById("groups");
+function el(tag, attrs = {}, kids = []) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "text") e.textContent = v; else if (k === "class") e.className = v; else e.setAttribute(k, v);
+  }
+  kids.forEach(k => k && e.appendChild(k));
+  return e;
+}
+
+GROUPS.forEach(g => {
+  const sec = el("section", { class: "group", id: "g-" + g.id });
+  const head = el("div", { class: "ghead" }, [el("h2", { text: g.title }), el("span", { class: "gcount", "data-gc": g.id })]);
+  sec.appendChild(head);
+  if (g.note) sec.appendChild(el("p", { class: "gnote", text: g.note }));
+  const ol = el("ol", { class: "items" });
+  all.filter(x => x.g === g).forEach(x => {
+    const li = el("li", { class: "item", "data-id": x.id });
+    const text = el("div", { class: "text" });
+    const t = el("span", { class: "t", text: x.text });
+    text.appendChild(t);
+    if (x.route) {
+      const a = el("a", { class: "route", href: SITE + x.route, target: "_blank", rel: "noopener", text: x.route });
+      text.appendChild(a);
+    }
+    if (x.how) text.appendChild(el("span", { class: "how", text: x.how }));
+    const v = el("div", { class: "verdict", role: "group", "aria-label": "Verdict" });
+    [["pass", "Pass"], ["fail", "Fail"], ["blocked", "Blocked"]].forEach(([val, label]) => {
+      const b = el("button", { type: "button", "data-v": val, "aria-pressed": "false", text: label });
+      b.addEventListener("click", () => {
+        if (!IS_EDITOR) return;
+        const cur = get(x.id);
+        cur.s = cur.s === val ? "untested" : val;
+        state[x.id] = cur; save();
+        if ((cur.s === "fail" || cur.s === "blocked")) openNote(li, x.id, true);
+        render();
+      });
+      v.appendChild(b);
+    });
+    const nb = el("button", { type: "button", class: "notebtn", text: "Note" });
+    nb.addEventListener("click", () => { if (IS_EDITOR) openNote(li, x.id, !li.querySelector("textarea")); });
+    v.appendChild(nb);
+    li.appendChild(el("div", { class: "row" }, [text, v]));
+    ol.appendChild(li);
+  });
+  sec.appendChild(ol);
+  groupsEl.appendChild(sec);
+});
+
+function openNote(li, id, open) {
+  let ta = li.querySelector("textarea");
+  if (open && !ta) {
+    ta = el("textarea", { id: "note-" + id, placeholder: "What you did, what you expected, what happened", "aria-label": "Note" });
+    if (!IS_EDITOR) ta.readOnly = true;
+    ta.value = get(id).n || "";
+    ta.addEventListener("input", () => { if (!IS_EDITOR) return; const c = get(id); c.n = ta.value; state[id] = c; save(); });
+    li.appendChild(ta);
+    if (IS_EDITOR) ta.focus();
+  } else if (!open && ta) {
+    ta.remove();
+  }
+}
+
+function render() {
+  const c = { pass: 0, fail: 0, blocked: 0, untested: 0 };
+  all.forEach(x => {
+    const s = get(x.id).s; c[s]++;
+    const li = groupsEl.querySelector(`[data-id="${x.id}"]`);
+    li.dataset.s = s;
+    li.querySelectorAll(".verdict button[data-v]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === s)));
+    li.hidden = !(filter === "all" || filter === s);
+    const noteVal = get(x.id).n || "";
+    const existingTa = li.querySelector("textarea");
+    if (noteVal) {
+      if (!existingTa) openNoteQuiet(li, x.id);
+      else if (document.activeElement !== existingTa && existingTa.value !== noteVal) existingTa.value = noteVal;
+    } else if (existingTa && !IS_EDITOR) {
+      existingTa.remove();
+    }
+  });
+  let visible = 0;
+  GROUPS.forEach(g => {
+    const items = all.filter(x => x.g === g);
+    const done = items.filter(x => get(x.id).s !== "untested").length;
+    groupsEl.querySelector(`[data-gc="${g.id}"]`).textContent = `${done} of ${items.length} checked`;
+    const shown = items.filter(x => filter === "all" || get(x.id).s === filter).length;
+    document.getElementById("g-" + g.id).hidden = shown === 0;
+    visible += shown;
+  });
+  document.getElementById("empty").hidden = visible > 0;
+  const n = all.length;
+  const m = document.querySelector(".meter");
+  m.querySelector(".p").style.width = (c.pass / n * 100) + "%";
+  m.querySelector(".f").style.width = (c.fail / n * 100) + "%";
+  m.querySelector(".b").style.width = (c.blocked / n * 100) + "%";
+  document.getElementById("counts").innerHTML =
+    `<span><b>${n - c.untested}</b> of ${n} checked</span>` +
+    `<span><i class="dot" style="background:var(--pass)"></i><b>${c.pass}</b> pass</span>` +
+    `<span><i class="dot" style="background:var(--fail)"></i><b>${c.fail}</b> fail</span>` +
+    `<span><i class="dot" style="background:var(--block)"></i><b>${c.blocked}</b> blocked</span>`;
+}
+function openNoteQuiet(li, id) {
+  const ta = el("textarea", { id: "note-" + id, placeholder: "What you did, what you expected, what happened", "aria-label": "Note" });
+  if (!IS_EDITOR) ta.readOnly = true;
+  ta.value = get(id).n;
+  ta.addEventListener("input", () => { if (!IS_EDITOR) return; const c = get(id); c.n = ta.value; state[id] = c; save(); });
+  li.appendChild(ta);
+}
+
+document.querySelectorAll(".chip[data-f]").forEach(b => b.addEventListener("click", () => {
+  filter = b.dataset.f;
+  document.querySelectorAll(".chip[data-f]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+  render();
+}));
+
+function toast(msg) { const t = document.getElementById("toast"); t.textContent = msg; clearTimeout(toast.h); toast.h = setTimeout(() => t.textContent = "", 2500); }
+async function copyText(text, okMsg, fallbackEl) {
+  try { await navigator.clipboard.writeText(text); toast(okMsg); }
+  catch (e) {
+    if (fallbackEl) { const r = document.createRange(); r.selectNodeContents(fallbackEl); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+    toast("Couldn't copy automatically. Select the text and press Ctrl+C.");
+  }
+}
+function report() {
+  const c = { pass: 0, fail: 0, blocked: 0, untested: 0 };
+  all.forEach(x => c[get(x.id).s]++);
+  const lines = [
+    `Bartr dev test run — ${new Date().toLocaleDateString()}`,
+    `Site: ${SITE}`,
+    `Live status: ${LIVE_VIEW_URL}`,
+    `${all.length - c.untested} of ${all.length} checked: ${c.pass} pass, ${c.fail} fail, ${c.blocked} blocked, ${c.untested} not tested`,
+    ""
+  ];
+  for (const [s, label] of [["fail", "FAILED"], ["blocked", "BLOCKED"]]) {
+    const rows = all.filter(x => get(x.id).s === s);
+    if (!rows.length) continue;
+    lines.push(label + ":");
+    rows.forEach(x => { lines.push(`- [${x.g.title}] ${x.text}`); if (get(x.id).n) lines.push(`    ${get(x.id).n.replace(/\n/g, "\n    ")}`); });
+    lines.push("");
+  }
+  const untested = GROUPS.map(g => [g.title, all.filter(x => x.g === g && get(x.id).s === "untested").length]).filter(([, k]) => k);
+  if (untested.length) lines.push("Not tested yet: " + untested.map(([t, k]) => `${t} (${k})`).join(", "));
+  return lines.join("\n");
+}
+document.getElementById("shareLink").addEventListener("click", () => copyText(LIVE_VIEW_URL, "WhatsApp viewer link copied"));
+document.getElementById("copy").addEventListener("click", () => copyText(report(), "Report copied"));
+document.getElementById("copyTpl").addEventListener("click", () => copyText(document.getElementById("tpl").textContent, "Template copied", document.getElementById("tpl")));
+const confirmEl = document.getElementById("confirm");
+document.getElementById("reset").addEventListener("click", () => { if (IS_EDITOR) confirmEl.hidden = false; });
+document.getElementById("confirmNo").addEventListener("click", () => { confirmEl.hidden = true; });
+document.getElementById("confirmYes").addEventListener("click", () => {
+  if (!IS_EDITOR) return;
+  state = {}; save(); confirmEl.hidden = true;
+  groupsEl.querySelectorAll("textarea").forEach(t => t.remove());
+  render(); toast("Cleared");
+});
+
+async function initEditorSync() {
+  try {
+    const r = await fetch(LOCAL_SYNC_API + "/api/state", { cache: "no-store" });
+    if (!r.ok) throw new Error("offline");
+    const data = await r.json();
+    const remoteItems = (data && typeof data.items === "object" && data.items) || {};
+    const remoteKeys = Object.keys(remoteItems).length;
+    const localKeys = Object.keys(state).length;
+    if (remoteKeys > 0) {
+      state = remoteItems;
+      try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {}
+      render();
+      const t = fmtTime(data.updatedAt);
+      setSyncStatus("live", t ? `Live synced · ${t}` : "Live sync ready");
+    } else if (localKeys > 0) {
+      await pushToLocalHelper();
+    } else {
+      setSyncStatus("live", "Live sync ready");
+    }
+  } catch {
+    setSyncStatus("offline", "Local only — run start-qa-editor.bat");
+  }
+}
+
+let lastETag = "";
+let viewerUpdatedAt = null;
+let viewerIntervalMs = 5000;
+let viewerTimer = null;
+
+async function pollLiveViewer() {
+  clearTimeout(viewerTimer);
+  if (!document.hidden) {
+    try {
+      const headers = lastETag ? { "If-None-Match": lastETag } : {};
+      const r = await fetch(GIST_API_URL, { headers, cache: "no-store" });
+      const rem = Number(r.headers.get("X-RateLimit-Remaining"));
+      if (!isNaN(rem) && rem < 10) viewerIntervalMs = 30000;
+      else viewerIntervalMs = 5000;
+
+      if (r.status === 200) {
+        lastETag = r.headers.get("ETag") || "";
+        const gist = await r.json();
+        const raw = gist && gist.files && gist.files["state.json"] && gist.files["state.json"].content;
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          state = (parsed && typeof parsed.items === "object" && parsed.items) || {};
+          viewerUpdatedAt = parsed.updatedAt || null;
+          render();
+        }
+        const t = fmtTime(viewerUpdatedAt);
+        setSyncStatus("live", t ? `Live · updated ${t}` : "Live · connected");
+      } else if (r.status === 304) {
+        const t = fmtTime(viewerUpdatedAt);
+        setSyncStatus("live", t ? `Live · updated ${t}` : "Live · connected");
+      } else {
+        setSyncStatus("offline", "Reconnecting…");
+      }
+    } catch {
+      setSyncStatus("offline", "Reconnecting…");
+    }
+  }
+  viewerTimer = setTimeout(pollLiveViewer, viewerIntervalMs);
+}
+
+render();
+if (IS_EDITOR) {
+  initEditorSync();
+} else {
+  pollLiveViewer();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) pollLiveViewer(); });
+}
+</script>
+</body>
+</html>
